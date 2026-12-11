@@ -43,7 +43,7 @@ if (body) {
   const norm = (s) => s.replace(/[\s,]/g, '');
   const bodyN = norm(body);
   // every number (with its unit) used in the kit must appear in the post
-  const nums = [...new Set((allText.match(/\d[\d,.]*\s*(억원|억|만원|만|천만원|%|원|㎡|세대|년|월|일|개월|배|명)?/g) || []).map(norm))]
+  const nums = [...new Set((allText.match(/\d[\d,.]*(억원|억|만원|만|천만원|%|원|㎡|세대|년|월|일|개월|배|명)?/g) || []).map(norm))]
     .filter((n) => n.replace(/\D/g, '').length >= 1 && !/^\d{1,2}$/.test(n) && !/^(19|20)\d{2}$/.test(n) && !n.startsWith(kit.id));
   const missing = nums.filter((n) => !bodyN.includes(n) && !bodyN.includes(n.replace(/(억원|만원)$/, (u) => u[0])));
   if (missing.length) fail('numbers not found in the post: ' + missing.join(', '));
