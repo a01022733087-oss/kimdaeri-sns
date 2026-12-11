@@ -6,7 +6,8 @@
 // 환경변수
 //   BUFFER_API_KEY  없으면 아무것도 하지 않고 종료(0)
 //   BUFFER_MODE     dry(기본) = 채널 확인과 게시 계획만 출력, 업로드·게시 없음
-//                   queue     = 업로드 후 각 채널 대기열(addToQueue)에 추가
+//                   queue     = 업로드 후 실제 게시 (방식은 BUFFER_SHARE)
+//   BUFFER_SHARE    shareNow(기본, 블로그 발행과 함께 바로 게시) / addToQueue(채널 대기열 시간에 게시)
 //   BUFFER_ONLY     쉼표 구분 게시 종류만 실행 (ig_carousel,ig_reel,ig_story,threads,facebook)
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,6 +18,7 @@ const API = 'https://api.buffer.com';
 const UPLOAD = 'https://uploads.buffer.com/uploads';
 const KEY = process.env.BUFFER_API_KEY;
 const MODE = (process.env.BUFFER_MODE || 'dry').trim();
+const SHARE = (process.env.BUFFER_SHARE || 'shareNow').trim();
 const ONLY = (process.env.BUFFER_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 if (!KEY) { console.log('[buffer] BUFFER_API_KEY 없음 → 건너뜀'); process.exit(0); }
@@ -125,7 +127,7 @@ const assetList = async (names) => {
 // ---- 게시 ----
 const results = [];
 for (const p of plan) {
-  const input = { text: p.text, channelId: p.channel.id, schedulingType: E(p.scheduling || 'automatic'), mode: E('addToQueue') };
+  const input = { text: p.text, channelId: p.channel.id, schedulingType: E(p.scheduling || 'automatic'), mode: E(SHARE) };
   if (p.thread) {
     const first = await assetList(p.media);
     input.metadata = { threads: { thread: p.thread.map((t, i) => ({ text: t, assets: i === 0 ? first : [] })) } };
@@ -134,16 +136,13 @@ for (const p of plan) {
     if (p.meta) input.metadata = p.meta;
   }
   const q = (inp) => `mutation { createPost(input: ${lit(inp)}) { ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }`;
-  let res;
-  try {
-    res = (await gql(q(input))).createPost;
-    // carousel 유형을 받지 않으면 같은 이미지 여러 장의 일반 게시물로 다시 시도
-    if (res?.message && p.kind === 'ig_carousel') {
-      console.log(`[buffer] carousel 거절(${res.message}) → type post로 재시도`);
-      input.metadata = { instagram: { type: E('post'), shouldShareToFeed: true } };
-      res = (await gql(q(input))).createPost;
-    }
-  } catch (e) { res = { message: e.message }; }
+  const send = async (inp) => { try { return (await gql(q(inp))).createPost; } catch (e) { return { message: e.message }; } };
+  let res = await send(input);
+  // 즉시 게시가 거절되면 대기열(addToQueue)로 다시 시도해서 게시 자체는 놓치지 않는다
+  if (res?.message && SHARE !== 'addToQueue') {
+    console.log(`[buffer] ${SHARE} 거절(${res.message}) → addToQueue로 재시도`);
+    res = await send({ ...input, mode: E('addToQueue') });
+  }
   const ok = !!res?.post;
   results.push({ kind: p.kind + (p.label ? `(${p.label})` : ''), ok, detail: ok ? `${res.post.id} ${res.post.dueAt || ''}` : res?.message });
   console.log(`[buffer] ${ok ? '완료' : '실패'} ${p.kind}${p.label ? '(' + p.label + ')' : ''}: ${ok ? res.post.id + ' ' + (res.post.dueAt || '') : res?.message}`);

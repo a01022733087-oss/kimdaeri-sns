@@ -1,0 +1,32 @@
+name: watch-blog
+# 10분마다 블로그 새 글을 확인하고, 있으면 Make 시나리오를 바로 실행시킨다(무료).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: watch-blog
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check RSS
+        env:
+          MAKE_API_TOKEN: ${{ secrets.MAKE_API_TOKEN }}
+        run: node renderer/watch-blog.mjs
+      - name: Save state
+        run: |
+          git config user.name "kimdaeri-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/rss-seen.json
+          git commit -m "watch: Make 실행 요청 기록" || exit 0
+          git pull --rebase
+          git push
