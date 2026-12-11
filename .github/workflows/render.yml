@@ -42,3 +42,11 @@ jobs:
           git commit -m "render $(ls -t docs/p | head -1)" || exit 0
           git pull --rebase
           git push
+      - name: Buffer post
+        # 키(Secrets: BUFFER_API_KEY)가 없으면 건너뜀. 모드는 저장소 변수 BUFFER_MODE (dry 기본 / queue)
+        continue-on-error: true
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_MODE: ${{ vars.BUFFER_MODE || 'dry' }}
+          BUFFER_ONLY: ${{ vars.BUFFER_ONLY }}
+        run: node renderer/buffer-post.mjs kit.json
