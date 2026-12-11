@@ -85,12 +85,12 @@ const add = (kind, channel, text, media, extra = {}) => {
   plan.push({ kind, channel, text, media, ...extra });
 };
 const igText = cap.instagram || kit.title;
-add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('carousel'), shouldShareToFeed: true } }, scheduling: igScheduling });
+add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
 if (reel) add('ig_reel', ig, igText, [reel], { meta: { instagram: { type: E('reel'), shouldShareToFeed: true } }, scheduling: igScheduling });
 stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
 const thr = (Array.isArray(cap.threads) ? cap.threads : [cap.threads]).filter(Boolean);
 if (thr.length) add('threads', th, thr[0], cards.slice(0, 10), { thread: thr });
-add('facebook', fb, cap.facebook || igText, cards.slice(0, 10));
+add('facebook', fb, cap.facebook || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
 
 console.log(`[buffer] 모드=${MODE}, 글번호=${id}, 게시 ${plan.length}건`);
 for (const p of plan) console.log(`  - ${p.kind}${p.label ? '(' + p.label + ')' : ''} → ${p.channel.service}: 미디어 ${p.media.join(',')} / 글 ${String(p.text).slice(0, 30).replace(/\n/g, ' ')}…`);
