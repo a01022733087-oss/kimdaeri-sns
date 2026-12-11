@@ -50,3 +50,10 @@ jobs:
           BUFFER_MODE: ${{ vars.BUFFER_MODE || 'dry' }}
           BUFFER_ONLY: ${{ vars.BUFFER_ONLY }}
         run: node renderer/buffer-post.mjs kit.json
+      - name: Save buffer log
+        if: always()
+        run: |
+          git add docs/buffer-log.json
+          git commit -m "buffer log $(ls -t docs/p | head -1)" || exit 0
+          git pull --rebase
+          git push

@@ -29,4 +29,6 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_MODE: ${{ github.event.inputs.mode }}
           BUFFER_ONLY: ${{ github.event.inputs.only }}
+          # dry 시험은 이미 게시한 글로도 돌려볼 수 있게 중복 기록을 무시 (queue는 무시하지 않음)
+          BUFFER_FORCE: ${{ github.event.inputs.mode == 'dry' && '1' || '' }}
         run: node renderer/buffer-post.mjs "${{ github.event.inputs.kit_file }}"

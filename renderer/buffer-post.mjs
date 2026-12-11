@@ -29,6 +29,15 @@ if (!id) { console.error('[buffer] kit.url에서 글번호를 찾지 못함'); p
 const dir = path.join(ROOT, 'docs', 'p', id);
 const cap = kit.captions || {};
 
+// ---- 중복 방지: docs/buffer-log.json 에 있는 글번호는 다시 게시하지 않는다 ----
+const LOG = path.join(ROOT, 'docs', 'buffer-log.json');
+const ledger = JSON.parse(await fs.readFile(LOG, 'utf8').catch(() => '{"posted":{}}'));
+ledger.posted ||= {};
+if (ledger.posted[id] && process.env.BUFFER_FORCE !== '1') {
+  console.log(`[buffer] ${id} 는 이미 게시 기록이 있음(${ledger.posted[id]}) → 건너뜀`);
+  process.exit(0);
+}
+
 // ---- GraphQL ----
 // 열거형 값은 따옴표 없이 써야 해서 { $enum: 'reel' } 표시를 그대로 출력한다.
 const E = (v) => ({ $enum: v });
@@ -140,4 +149,9 @@ for (const p of plan) {
   console.log(`[buffer] ${ok ? '완료' : '실패'} ${p.kind}${p.label ? '(' + p.label + ')' : ''}: ${ok ? res.post.id + ' ' + (res.post.dueAt || '') : res?.message}`);
 }
 await fs.writeFile(path.join(dir, 'buffer.json'), JSON.stringify({ at: new Date().toISOString(), mode: MODE, results }, null, 2));
+// 하나라도 대기열에 들어갔으면 기록 (재실행 시 중복 게시 방지)
+if (results.some((r) => r.ok)) {
+  ledger.posted[id] = `${new Date().toISOString()} ${results.filter((r) => r.ok).map((r) => r.kind).join(',')}`;
+  await fs.writeFile(LOG, JSON.stringify(ledger, null, 2) + '\n');
+}
 if (results.some((r) => !r.ok)) process.exitCode = 1;
