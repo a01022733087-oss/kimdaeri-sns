@@ -1,0 +1,32 @@
+name: buffer-test
+# 렌더링 없이 이미 만들어진 docs/p/<글번호>/ 로 Buffer 게시만 시험한다.
+on:
+  workflow_dispatch:
+    inputs:
+      kit_file:
+        description: "키트 파일 경로"
+        required: false
+        default: "samples/224511435546.json"
+      mode:
+        description: "dry = 확인만 / queue = 실제 대기열 추가"
+        required: false
+        default: "dry"
+      only:
+        description: "일부만 (ig_carousel,ig_reel,ig_story,threads,facebook), 비우면 전부"
+        required: false
+        default: ""
+jobs:
+  buffer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Buffer post
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_MODE: ${{ github.event.inputs.mode }}
+          BUFFER_ONLY: ${{ github.event.inputs.only }}
+        run: node renderer/buffer-post.mjs "${{ github.event.inputs.kit_file }}"
