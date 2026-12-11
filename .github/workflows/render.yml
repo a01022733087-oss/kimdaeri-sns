@@ -1,0 +1,44 @@
+name: render
+on:
+  repository_dispatch:
+    types: [new_post]
+  workflow_dispatch:
+    inputs:
+      kit_file:
+        description: "samples/ 안의 키트 파일 경로 (테스트용)"
+        required: false
+        default: "samples/224511435546.json"
+permissions:
+  contents: write
+concurrency:
+  group: render
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Install puppeteer
+        run: npm install --no-audit --no-fund
+      - name: Write kit
+        env:
+          KIT_DISPATCH: ${{ toJson(github.event.client_payload) }}
+          KIT_FILE: ${{ github.event.inputs.kit_file }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then cp "$KIT_FILE" kit.json; else printf '%s' "$KIT_DISPATCH" > kit.json; fi
+      - name: Render
+        run: node renderer/render.mjs kit.json
+      - name: Publish
+        run: |
+          git config user.name "kimdaeri-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          git commit -m "render $(ls -t docs/p | head -1)" || exit 0
+          git pull --rebase
+          git push

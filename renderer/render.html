@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>kimdaeri renderer</title>
+<style>
+@font-face { font-family: "KD"; src: url("../fonts/NotoSansKR-VF.ttf") format("truetype"); font-weight: 100 900; }
+body { margin: 0; background: #222; }
+</style></head>
+<body><canvas id="c"></canvas>
+<script>
+// ===== brand =====
+const C = { green: '#216250', greenDeep: '#173F35', cream: '#F7F3EA', ink: '#1E2B26', gray: '#6B746F',
+  accent: '#FF5F45', yellow: '#FFD45C', white: '#FFFFFF', line: '#E3DCCB' };
+const FONT = '"KD", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
+const HANDLE = '@kim___daeri';
+// three rotating templates (cover style + accents)
+const TPL = [
+  { name: 'green', cover: 'solid', label: C.green, hl: C.accent, bodyBg: C.cream },
+  { name: 'photo', cover: 'photo', label: C.green, hl: C.accent, bodyBg: C.cream },
+  { name: 'bold',  cover: 'bold',  label: C.accent, hl: C.green, bodyBg: '#FFFFFF' }
+];
+
+let KIT = null, T = TPL[0], BG = { feed: null, story: null };
+
+// ===== helpers =====
+const ease = p => p <= 0 ? 0 : p >= 1 ? 1 : 1 - Math.pow(1 - p, 3);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function rr(ctx, x, y, w, h, r, fill) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); }
+function font(ctx, size, weight) { ctx.font = `${weight} ${size}px ${FONT}`; }
+function txt(ctx, s, x, y, size, weight, color, align = 'left', base = 'alphabetic') {
+  font(ctx, size, weight); ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base;
+  ctx.fillText(s, x, y); return ctx.measureText(s).width;
+}
+function wrap(ctx, s, maxW, size, weight) {
+  font(ctx, size, weight); const out = [];
+  for (const para of String(s).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width <= maxW) { line = test; continue; }
+      if (line) out.push(line);
+      if (ctx.measureText(word).width <= maxW) { line = word; continue; }
+      line = '';
+      for (const ch of word) { if (ctx.measureText(line + ch).width > maxW) { out.push(line); line = ch; } else line += ch; }
+    }
+    out.push(line);
+  }
+  return out;
+}
+// headline with [accent] spans, auto-shrinks to fit width
+function headline(ctx, s, x, y, size, maxW, color, accent, draw = true) {
+  const plain = s.replace(/[\[\]]/g, '');
+  font(ctx, size, 900);
+  while (size > 40 && Math.max(...plain.split('\n').map(l => ctx.measureText(l).width)) > maxW) { size -= 4; font(ctx, size, 900); }
+  const lh = size * 1.22; const lines = s.split('\n');
+  if (draw) lines.forEach((ln, i) => {
+    let cx = x;
+    for (const p of ln.split(/(\[[^\]]+\])/).filter(Boolean)) {
+      const isA = p.startsWith('[');
+      const w = txt(ctx, isA ? p.slice(1, -1) : p, cx, y + size + i * lh, size, 900, isA ? accent : color);
+      if (isA && accent === C.accent) { ctx.fillStyle = 'rgba(255,95,69,0.16)'; ctx.fillRect(cx - 4, y + size + i * lh + size * 0.08, w + 8, size * 0.22); }
+      cx += w;
+    }
+  });
+  return lines.length * lh;
+}
+function cover(ctx, img, W, H, zoom = 1, cx = 0.5, cy = 0.5) {
+  if (!img) return;
+  const s = Math.max(W / img.width, H / img.height) * zoom;
+  const w = img.width * s, h = img.height * s;
+  ctx.drawImage(img, (W - w) * cx, (H - h) * cy, w, h);
+}
+function header(ctx, W, idx, total, dark) {
+  const P = 84, fg = dark ? C.white : C.ink;
+  rr(ctx, P, 70, 58, 58, 29, dark ? C.white : C.green);
+  txt(ctx, '김', P + 29, 110, 30, 900, dark ? C.green : C.white, 'center');
+  txt(ctx, '집값 읽어주는 김대리', P + 76, 110, 30, 700, fg);
+  if (total) txt(ctx, `${idx} / ${total}`, W - P, 110, 28, 500, dark ? 'rgba(255,255,255,0.8)' : C.gray, 'right');
+}
+function shapes(ctx, W, H, dark, time) {
+  ctx.save(); ctx.globalAlpha = dark ? 0.12 : 0.06; ctx.fillStyle = dark ? C.white : C.green;
+  const d = Math.sin(time * 0.9) * 30;
+  ctx.beginPath(); ctx.arc(W - 120 + d, 210 - d * 0.5, 260, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(80 - d * 0.6, H - 160, 180, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ===== slides =====
+// slide list: 0 = cover, 1..n = body cards, last = CTA
+function slides() { return [{ kind: 'cover' }, ...KIT.cards.map(c => ({ kind: 'card', c })), { kind: 'cta' }]; }
+
+function drawCover(ctx, W, H, t, time, opt = {}) {
+  const k = KIT.cover; const P = 84; const total = slides().length;
+  const zoom = 1 + 0.04 * clamp(time / 3, 0, 1);
+  const img = H > 1500 ? BG.story : BG.feed;
+  let dark = false, fg = C.ink, acc = C.accent, sub = C.gray;
+  if (T.cover === 'solid') {
+    ctx.fillStyle = C.green; ctx.fillRect(0, 0, W, H); shapes(ctx, W, H, true, time);
+    dark = true; fg = C.white; acc = C.yellow; sub = 'rgba(255,255,255,0.8)';
+  } else if (T.cover === 'photo') {
+    ctx.fillStyle = C.cream; ctx.fillRect(0, 0, W, H);
+    cover(ctx, img, W, H, zoom, 0.5, 1);
+    const g = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+    g.addColorStop(0, 'rgba(247,243,234,0.96)'); g.addColorStop(0.75, 'rgba(247,243,234,0.85)'); g.addColorStop(1, 'rgba(247,243,234,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.62);
+    acc = C.green;
+  } else {
+    ctx.fillStyle = C.cream; ctx.fillRect(0, 0, W, H);
+  }
+  header(ctx, W, 1, total, dark);
+  const extra = Math.max(0, (H - 1350) * 0.25);
+  let y = 230 + extra;
+  const step = (k2, fn) => { const p = ease(clamp((t - k2 * 0.14) / 0.38, 0, 1)); ctx.save(); ctx.globalAlpha = p; ctx.translate(0, (1 - p) * 70); fn(); ctx.restore(); };
+  if (k.chip) step(0, () => {
+    font(ctx, 34, 700); const w = ctx.measureText(k.chip).width + 56;
+    rr(ctx, P, y, w, 66, 33, dark ? C.yellow : C.green);
+    txt(ctx, k.chip, P + 28, y + 45, 34, 700, dark ? C.greenDeep : C.white);
+  });
+  y += 66 + 56;
+  let hh = 0;
+  step(1, () => { hh = headline(ctx, k.headline, P, y, T.cover === 'bold' ? 124 : 112, W - P * 2, fg, acc); });
+  if (!hh) hh = headline(ctx, k.headline, P, y, T.cover === 'bold' ? 124 : 112, W - P * 2, fg, acc, false);
+  y += hh + 40;
+  if (k.sub) step(2, () => { wrap(ctx, k.sub, W - P * 2, 42, 500).forEach((ln, i) => txt(ctx, ln, P, y + 44 + i * 58, 42, 500, sub)); });
+  if (T.cover === 'bold') {
+    const subLines = k.sub ? wrap(ctx, k.sub, W - P * 2, 42, 500).length : 0;
+    const top = y + subLines * 58 + 50, bottom = opt.reel ? H - 120 : H - 130;
+    if (img && bottom - top > 160) step(3, () => {
+      ctx.save(); ctx.beginPath(); ctx.roundRect(P, top, W - P * 2, bottom - top, 36); ctx.clip();
+      const sc = Math.max((W - P * 2) / img.width, (bottom - top) / (img.height * 0.5)) * zoom;
+      const w = img.width * sc, h = img.height * sc; ctx.drawImage(img, (W - w) / 2, bottom - h, w, h); ctx.restore();
+    });
+  }
+  if (!opt.reel) step(3, () => {
+    const yy = T.cover === 'solid' ? H - 190 : (T.cover === 'bold' ? H - 60 : H - 110);
+    const bob = Math.sin(time * 4) * 12; const col = dark ? C.yellow : (T.cover === 'photo' ? C.white : C.green);
+    if (T.cover === 'photo') { rr(ctx, P - 20, yy - 52, 420, 76, 38, 'rgba(23,63,53,0.75)'); }
+    const w = txt(ctx, '옆으로 넘겨보세요', P + (T.cover === 'photo' ? 10 : 0), yy, 36, 700, col);
+    txt(ctx, '→', P + (T.cover === 'photo' ? 10 : 0) + w + 24 + bob, yy, 44, 900, col);
+  });
+}
+
+function bodyItems(c) {
+  const it = [{ t: 'label', v: c.label }, { t: 'head', v: c.headline }];
+  if (c.type === 'rows') it.push({ t: 'rows', v: c.rows });
+  else if (c.type === 'checks') it.push({ t: 'checks', v: c.items });
+  else if (c.type === 'stack') it.push({ t: 'stack', v: c.rows, result: c.result });
+  else if (c.type === 'boxes') it.push({ t: 'boxes', v: c.boxes });
+  else it.push({ t: 'bullets', v: c.items || [] });
+  if (c.note) it.push({ t: 'note', v: c.note });
+  return it;
+}
+
+function drawItem(ctx, W, it, y, o) {
+  const P = 84, inner = W - P * 2;
+  switch (it.t) {
+    case 'label': if (it.v) { txt(ctx, it.v, P, y + 40, 36, 800, T.label); ctx.fillStyle = T.label; ctx.fillRect(P, y + 62, 64, 6); } return y + 108;
+    case 'head': return y + headline(ctx, it.v, P, y, 80, inner, C.ink, T.hl) + 40;
+    case 'rows': {
+      const rh = 104, gap = 16;
+      it.v.forEach(([l, r], i) => {
+        const yy = y + i * (rh + gap); rr(ctx, P, yy, inner, rh, 26, T.bodyBg === '#FFFFFF' ? C.cream : C.white);
+        const lw = Math.min(inner * 0.5, 9999);
+        txt(ctx, wrap(ctx, l, inner * 0.48, 38, 700)[0], P + 40, yy + rh / 2 + 2, 38, 700, C.ink, 'left', 'middle');
+        const parts = String(r).split(/\s*→\s*/);
+        if (parts.length === 2) {
+          const [a, b] = parts; font(ctx, 50, 900); const wb = ctx.measureText(b).width;
+          txt(ctx, b, W - P - 40, yy + rh / 2 + 2, 50, 900, C.accent, 'right', 'middle');
+          font(ctx, 34, 500); const wa = ctx.measureText(a + '  →  ').width, wo = ctx.measureText(a).width;
+          txt(ctx, a + '  →  ', W - P - 46 - wb, yy + rh / 2 + 4, 34, 500, C.gray, 'right', 'middle');
+          ctx.fillStyle = C.gray; ctx.fillRect(W - P - 46 - wb - wa, yy + rh / 2 + 3, wo, 3);
+        } else {
+          let s = 54; font(ctx, s, 900); while (s > 30 && ctx.measureText(r).width > inner * 0.46) { s -= 2; font(ctx, s, 900); }
+          txt(ctx, r, W - P - 40, yy + rh / 2 + 2, s, 900, C.green, 'right', 'middle');
+        }
+      });
+      return y + it.v.length * (rh + gap) + 30;
+    }
+    case 'checks': {
+      const gap = 14; let yy = y;
+      it.v.forEach((l) => {
+        const lines = wrap(ctx, l, inner - 150, 38, 700); const rh = Math.max(100, 40 + lines.length * 52);
+        rr(ctx, P, yy, inner, rh, 26, T.bodyBg === '#FFFFFF' ? C.cream : C.white);
+        rr(ctx, P + 30, yy + rh / 2 - 26, 52, 52, 26, C.green);
+        ctx.strokeStyle = C.white; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(P + 43, yy + rh / 2); ctx.lineTo(P + 53, yy + rh / 2 + 11); ctx.lineTo(P + 70, yy + rh / 2 - 10); ctx.stroke();
+        lines.forEach((ln, i) => txt(ctx, ln, P + 108, yy + rh / 2 + 2 + (i - (lines.length - 1) / 2) * 52, 38, 700, C.ink, 'left', 'middle'));
+        yy += rh + gap;
+      });
+      return yy + 16;
+    }
+    case 'bullets': {
+      let yy = y;
+      it.v.forEach((l) => {
+        const lines = wrap(ctx, l, inner - 70, 40, 600);
+        rr(ctx, P + 8, yy + 16, 18, 18, 9, T.label);
+        lines.forEach((ln, i) => txt(ctx, ln, P + 50, yy + 40 + i * 56, 40, 600, C.ink));
+        yy += lines.length * 56 + 30;
+      });
+      return yy + 10;
+    }
+    case 'stack': {
+      const rh = 74;
+      it.v.forEach(([l, v, k], i) => {
+        const yy = y + i * rh;
+        txt(ctx, l, P + 8, yy + 48, 36, 500, C.gray);
+        txt(ctx, v, W - P - 8, yy + 50, 42, 800, k === 'm' ? C.green : k === 'p' ? C.accent : C.ink, 'right');
+        ctx.fillStyle = C.line; ctx.fillRect(P, yy + rh - 2, inner, 2);
+      });
+      let yy = y + it.v.length * rh + 26;
+      const [rl, val, foot] = it.result || ['', '', ''];
+      const pop = 0.9 + 0.1 * ease(clamp((o.t - 0.5) / 0.3, 0, 1));
+      ctx.save(); ctx.translate(W / 2, yy + 90); ctx.scale(pop, pop); ctx.translate(-W / 2, -(yy + 90));
+      rr(ctx, P, yy, inner, 180, 30, C.green);
+      txt(ctx, rl, P + 40, yy + 60, 36, 700, 'rgba(255,255,255,0.85)');
+      let s = 78; font(ctx, s, 900); while (s > 40 && ctx.measureText(val).width > inner - 80) { s -= 4; font(ctx, s, 900); }
+      txt(ctx, val, P + 40, yy + 146, s, 900, C.yellow);
+      ctx.restore();
+      yy += 180;
+      if (foot) { txt(ctx, foot, P + 8, yy + 52, 34, 700, C.accent); yy += 76; } else yy += 30;
+      return yy;
+    }
+    case 'boxes': {
+      const bh = 236, gap = 22;
+      it.v.slice(0, 2).forEach(([a, b, c], i) => {
+        const yy = y + i * (bh + gap);
+        rr(ctx, P, yy, inner, bh, 30, T.bodyBg === '#FFFFFF' ? C.cream : C.white);
+        rr(ctx, P, yy, 14, bh, 7, i ? C.accent : C.green);
+        txt(ctx, a, P + 50, yy + 74, 38, 700, C.ink);
+        let s = 84; font(ctx, s, 900); while (s > 44 && ctx.measureText(b).width > inner - 100) { s -= 4; font(ctx, s, 900); }
+        txt(ctx, b, P + 50, yy + 168, s, 900, i ? C.accent : C.green);
+        if (c) txt(ctx, c, P + 50, yy + 216, 30, 500, C.gray);
+      });
+      return y + Math.min(2, it.v.length) * (bh + gap) + 10;
+    }
+    case 'note': wrap(ctx, '※ ' + it.v, inner, 28, 500).forEach((ln, i) => txt(ctx, ln, P, y + 30 + i * 40, 28, 500, C.gray)); return y + 70;
+  }
+  return y;
+}
+
+const scratch = document.createElement('canvas');
+function drawCard(ctx, W, H, idx, t, time) {
+  const s = slides()[idx]; const items = bodyItems(s.c);
+  ctx.fillStyle = T.bodyBg; ctx.fillRect(0, 0, W, H); shapes(ctx, W, H, false, time);
+  header(ctx, W, idx + 1, slides().length, false);
+  const top = 196 + Math.max(0, (H - 1350) * 0.42), limit = H - 150;
+  // measure on scratch canvas, then scale content block to fit
+  scratch.width = W; scratch.height = H * 2; const sc = scratch.getContext('2d');
+  let yy = top; for (const it of items) yy = drawItem(sc, W, it, yy, { t: 1 });
+  const scale = Math.min(1, (limit - top) / (yy - top));
+  ctx.save(); ctx.translate(84, top); ctx.scale(scale, scale); ctx.translate(-84, -top);
+  let y = top;
+  items.forEach((it, k) => {
+    const p = ease(clamp((t - k * 0.14) / 0.38, 0, 1));
+    ctx.save(); ctx.globalAlpha = p; ctx.translate(0, (1 - p) * 70);
+    y = drawItem(ctx, W, it, y, { t }); ctx.restore();
+  });
+  ctx.restore();
+  ctx.fillStyle = C.line; ctx.fillRect(84, H - 120, W - 168, 2);
+  txt(ctx, HANDLE, 84, H - 66, 28, 700, C.green);
+  txt(ctx, '자세한 계산표는 블로그에서 ›', W - 84, H - 66, 28, 500, C.gray, 'right');
+}
+
+function drawCta(ctx, W, H, t, time) {
+  const k = KIT.cta || {}; const P = 84;
+  ctx.fillStyle = C.green; ctx.fillRect(0, 0, W, H); shapes(ctx, W, H, true, time);
+  header(ctx, W, slides().length, slides().length, true);
+  let y = 250 + Math.max(0, (H - 1350) * 0.3);
+  const step = (k2, fn) => { const p = ease(clamp((t - k2 * 0.14) / 0.38, 0, 1)); ctx.save(); ctx.globalAlpha = p; ctx.translate(0, (1 - p) * 70); fn(); ctx.restore(); };
+  if (k.chip) step(0, () => { font(ctx, 34, 700); const w = ctx.measureText(k.chip).width + 56; rr(ctx, P, y, w, 66, 33, C.yellow); txt(ctx, k.chip, P + 28, y + 45, 34, 700, C.greenDeep); });
+  y += 122;
+  const hh = headline(ctx, k.headline || '전체 내용은\n[블로그]에서', P, y, 96, W - P * 2, C.white, C.yellow, false);
+  step(1, () => headline(ctx, k.headline || '전체 내용은\n[블로그]에서', P, y, 96, W - P * 2, C.white, C.yellow));
+  y += hh + 50;
+  step(2, () => {
+    const pulse = 1 + Math.sin(time * 5) * 0.02, bh = 140;
+    ctx.save(); ctx.translate(W / 2, y + bh / 2); ctx.scale(pulse, pulse);
+    rr(ctx, -(W - P * 2) / 2, -bh / 2, W - P * 2, bh, 70, C.yellow);
+    txt(ctx, (k.button || '프로필 링크에서 바로 보기') + '  👆', 0, 4, 48, 900, C.greenDeep, 'center', 'middle');
+    ctx.restore();
+  });
+  y += 190;
+  if (k.sub) step(3, () => txt(ctx, k.sub, W / 2, y, 34, 500, 'rgba(255,255,255,0.8)', 'center'));
+}
+
+function drawSlide(ctx, W, H, idx, t = 1, time = 0.6, opt = {}) {
+  const s = slides()[idx];
+  if (s.kind === 'cover') drawCover(ctx, W, H, t, time, opt);
+  else if (s.kind === 'cta') drawCta(ctx, W, H, t, time);
+  else drawCard(ctx, W, H, idx, t, time);
+}
+
+// ===== stories (1080x1920) =====
+function drawStory(ctx, W, H, n) {
+  const st = (KIT.story || [])[n] || {}; const P = 90;
+  if (n === 0) {
+    ctx.fillStyle = C.cream; ctx.fillRect(0, 0, W, H); cover(ctx, BG.story, W, H, 1, 0.5, 1);
+    const g = ctx.createLinearGradient(0, 0, 0, H * 0.6); g.addColorStop(0, 'rgba(247,243,234,0.97)'); g.addColorStop(0.8, 'rgba(247,243,234,0.88)'); g.addColorStop(1, 'rgba(247,243,234,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.6);
+    header(ctx, W, 0, 0, false); ctx.translate(0, 160);
+    font(ctx, 34, 700); const cw = ctx.measureText('새 글').width + 56; rr(ctx, P, 230, cw, 66, 33, C.green); txt(ctx, '새 글', P + 28, 275, 34, 700, C.white);
+    const hh = headline(ctx, st.headline || KIT.cover.headline, P, 340, 112, W - P * 2, C.ink, C.green);
+    if (st.sub) wrap(ctx, st.sub, W - P * 2, 42, 500).forEach((ln, i) => txt(ctx, ln, P, 340 + hh + 60 + i * 58, 42, 500, C.gray));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else if (n === 1) {
+    ctx.fillStyle = C.green; ctx.fillRect(0, 0, W, H); shapes(ctx, W, H, true, 0.6); header(ctx, W, 0, 0, true);
+    const hh = headline(ctx, st.headline || '', P, 360, 96, W - P * 2, C.white, C.yellow);
+    (st.rows || []).slice(0, 4).forEach(([l, v], i) => {
+      const y = 360 + hh + 80 + i * 130, last = i === (st.rows.length - 1);
+      rr(ctx, P, y, W - P * 2, 108, 26, last ? C.yellow : 'rgba(255,255,255,0.12)');
+      txt(ctx, l, P + 40, y + 56, 40, 700, last ? C.greenDeep : C.white, 'left', 'middle');
+      txt(ctx, v, W - P - 40, y + 56, 48, 900, last ? C.greenDeep : C.yellow, 'right', 'middle');
+    });
+    if (st.note) txt(ctx, '※ ' + st.note, P, H - 300, 28, 500, 'rgba(255,255,255,0.7)');
+  } else {
+    ctx.fillStyle = C.cream; ctx.fillRect(0, 0, W, H); shapes(ctx, W, H, false, 0.6); header(ctx, W, 0, 0, false);
+    const hh = headline(ctx, st.headline || '전체 내용은\n[블로그]에서', P, 420, 100, W - P * 2, C.ink, C.green);
+    if (st.sub) wrap(ctx, st.sub, W - P * 2, 40, 500).forEach((ln, i) => txt(ctx, ln, P, 420 + hh + 60 + i * 56, 40, 500, C.gray));
+    ctx.setLineDash([16, 12]); ctx.strokeStyle = C.green; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(P + 100, 1300, W - (P + 100) * 2, 150, 75); ctx.stroke(); ctx.setLineDash([]);
+    txt(ctx, '여기를 눌러 전체 글 보기 👆', W / 2, 1385, 40, 800, C.green, 'center', 'middle');
+    txt(ctx, '또는 프로필 링크에서 보기', W / 2, 1520, 32, 500, C.gray, 'center');
+  }
+}
+
+// ===== API =====
+const cv = document.getElementById('c'); const ctx = cv.getContext('2d');
+function loadImg(src) { return new Promise((res) => { if (!src) return res(null); const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+window.setup = async (kit, tplIndex, bgFeed, bgStory) => {
+  KIT = kit; T = TPL[tplIndex % TPL.length];
+  BG.feed = await loadImg(bgFeed); BG.story = await loadImg(bgStory);
+  await document.fonts.load(`900 80px "KD"`); await document.fonts.load(`500 40px "KD"`);
+  return { slides: slides().length, tpl: T.name, bg: !!BG.feed };
+};
+window.still = (kind, idx) => {
+  if (kind === 'story') { cv.width = 1080; cv.height = 1920; drawStory(ctx, 1080, 1920, idx); return cv.toDataURL('image/png').split(',')[1]; }
+  cv.width = 1080; cv.height = 1350; drawSlide(ctx, 1080, 1350, idx, 1, 0.6);
+  return cv.toDataURL('image/png').split(',')[1];
+};
+const SCENE = 2.4, TRANS = 0.35, FPS = 30;
+window.videoInfo = () => ({ fps: FPS, frames: Math.round(slides().length * SCENE * FPS) });
+window.frame = (f) => {
+  const W = 1080, H = 1920; cv.width = W; cv.height = H;
+  const n = slides().length, time = f / FPS, i = Math.min(n - 1, Math.floor(time / SCENE)), local = time - i * SCENE;
+  const tt = i === 0 ? clamp(local / (SCENE - TRANS - 0.4), 0, 1) : 0.3 + 0.7 * clamp(local / (SCENE - TRANS - 0.4), 0, 1);
+  if (i < n - 1 && local > SCENE - TRANS) {
+    const q = ease((local - (SCENE - TRANS)) / TRANS);
+    ctx.save(); ctx.translate(-W * q, 0); drawSlide(ctx, W, H, i, 1, time, { reel: true }); ctx.restore();
+    ctx.save(); ctx.translate(W * (1 - q), 0); drawSlide(ctx, W, H, i + 1, 0.3, time, { reel: true }); ctx.restore();
+  } else {
+    const z = 1 + 0.03 * clamp(local / SCENE, 0, 1);
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2, -H / 2);
+    drawSlide(ctx, W, H, i, tt, time, { reel: true }); ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(0, 0, W, 10);
+  ctx.fillStyle = C.yellow; ctx.fillRect(0, 0, W * (time / (n * SCENE)), 10);
+  return cv.toDataURL('image/jpeg', 0.92).split(',')[1];
+};
+</script></body></html>
