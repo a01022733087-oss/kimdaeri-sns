@@ -89,7 +89,8 @@ const add = (kind, channel, text, media, extra = {}) => {
 const igText = cap.instagram || kit.title;
 add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
 if (reel) add('ig_reel', ig, igText, [reel], { meta: { instagram: { type: E('reel'), shouldShareToFeed: true } }, scheduling: igScheduling });
-stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
+// 스토리는 12/13 사용자 결정으로 기본 끔 (팔로워가 적어 효과 없음). 저장소 변수 BUFFER_STORY=on 이면 다시 게시
+if ((process.env.BUFFER_STORY || '').trim() === 'on') stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
 const thr = (Array.isArray(cap.threads) ? cap.threads : [cap.threads]).filter(Boolean);
 if (thr.length) add('threads', th, thr[0], cards.slice(0, 10), { thread: thr });
 add('facebook', fb, cap.facebook || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
