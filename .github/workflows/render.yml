@@ -76,7 +76,8 @@ jobs:
           git push
           TITLE=$(node -e "console.log(require('./docs/p/$ID/clip.json').blogTitle)")
           PAGE="https://a01022733087-oss.github.io/kimdaeri-sns/clip/$ID.html"
-          printf '%s\n' "새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "(페이지가 안 열리면 1~2분 뒤 다시 열어 주세요.)" "다 올리면 이 이슈를 닫아 주세요." > clip.md
+          printf '%s\n' "@a01022733087-oss 새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "(페이지가 안 열리면 1~2분 뒤 다시 열어 주세요.)" "다 올리면 이 이슈를 닫아 주세요." > clip.md
+          node renderer/clip-push.mjs "$ID" || true
           gh issue create --repo "${{ github.repository }}" --title "📱 클립 올릴 차례: ${TITLE}" --body-file clip.md
       - name: Notify failure
         # 렌더링이 실패하면 저장소에 이슈를 열어 사용자에게 메일 알림이 가게 한다.

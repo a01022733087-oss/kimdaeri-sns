@@ -22,6 +22,10 @@ jobs:
             [ -f "docs/p/$ID/clip.json" ] || { echo "skip $ID (clip.json 없음)"; continue; }
             TITLE=$(node -e "console.log(require('./docs/p/$ID/clip.json').blogTitle)")
             PAGE="https://a01022733087-oss.github.io/kimdaeri-sns/clip/$ID.html"
-            printf '%s\n' "새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "다 올리면 이 이슈를 닫아 주세요." > clip.md
-            gh issue create --repo "${{ github.repository }}" --title "📱 클립 올릴 차례: ${TITLE}" --body-file clip.md
+            printf '%s\n' "@a01022733087-oss 새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "다 올리면 이 이슈를 닫아 주세요." > clip.md
+            node renderer/clip-push.mjs "$ID" || true
+            OPEN=$(gh issue list --repo "${{ github.repository }}" --state open --search "in:title ${ID}" --json number,title -q ".[] | select(.title == \"📱 클립 올릴 차례: ${TITLE}\") | .number" | head -1)
+            if [ -z "$OPEN" ]; then OPEN=$(gh issue list --repo "${{ github.repository }}" --state open --limit 100 --json number,title -q ".[] | select(.title == \"📱 클립 올릴 차례: ${TITLE}\") | .number" | head -1); fi
+            if [ -n "$OPEN" ]; then gh issue comment "$OPEN" --repo "${{ github.repository }}" --body-file clip.md
+            else gh issue create --repo "${{ github.repository }}" --title "📱 클립 올릴 차례: ${TITLE}" --body-file clip.md; fi
           done
