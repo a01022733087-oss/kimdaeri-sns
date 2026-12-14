@@ -18,9 +18,12 @@ if (typeof kit === 'string') kit = JSON.parse(kit);
 if (kit && kit.kit) kit = typeof kit.kit === 'string' ? JSON.parse(kit.kit) : kit.kit;
 
 // ---- structure checks ----
+// 발행 전 미리 만들기(12/14): kit.draft = 원고 이름(영문·숫자·-). 원고는 pre/<draft>/draft.md, 결과는 docs/pre/<draft>/.
+const PRE = kit.draft ? String(kit.draft) : '';
+if (PRE && !/^[a-z0-9-]{3,60}$/.test(PRE)) fail('draft must be a-z0-9- (3~60)');
 const m = String(kit.url || '').match(/blog\.naver\.com\/kim__daeri\/(\d+)/);
-if (!m) fail('url must be a kim__daeri blog post');
-kit.id = m[1];
+if (!m && !PRE) fail('url must be a kim__daeri blog post');
+kit.id = m ? m[1] : 'pre-' + PRE;
 if (!kit.cover?.headline) fail('cover.headline missing');
 if (!Array.isArray(kit.cards) || kit.cards.length < 3 || kit.cards.length > 6) fail('cards must have 3~6 items');
 for (const [i, c] of kit.cards.entries()) {
@@ -37,7 +40,10 @@ for (const b of banned) if (b.test(allText)) fail('banned phrase: ' + b);
 if (/무조건/.test(allText.replace(/무조건[^.!?\\"]{0,40}\?/g, ''))) fail('banned phrase: 무조건 (질문 문장에서만 허용)');
 
 let body = '';
-try {
+if (PRE) {
+  body = await fs.readFile(path.join(ROOT, 'pre', PRE, 'draft.md'), 'utf8').catch(() => '');
+  if (!body) fail('pre/' + PRE + '/draft.md missing (number check needs the draft)');
+} else try {
   const r = await fetch(`https://m.blog.naver.com/PostView.naver?blogId=kim__daeri&logNo=${kit.id}`, { headers: { 'User-Agent': 'Mozilla/5.0 (iPhone)' } });
   body = (await r.text()).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
 } catch (e) { console.warn('could not fetch post for number check: ' + e.message); }
@@ -71,7 +77,7 @@ const bgFeed = pick('feed'), bgStory = pick('story');
 const dataUrl = async (f) => f ? 'data:image/png;base64,' + (await fs.readFile(path.join(ROOT, 'bg', f))).toString('base64') : null;
 
 // ---- render ----
-const out = path.join(ROOT, 'docs', 'p', kit.id);
+const out = PRE ? path.join(ROOT, 'docs', 'pre', PRE) : path.join(ROOT, 'docs', 'p', kit.id);
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 const tmp = await fs.mkdtemp(path.join(ROOT, '.frames-'));
@@ -97,6 +103,7 @@ try {
 
 // ---- record ----
 await fs.writeFile(path.join(out, 'kit.json'), JSON.stringify(kit, null, 2));
+if (PRE) { console.log(`[pre] docs/pre/${PRE}/reel.mp4 준비 완료 (발행 전, 링크 페이지·Buffer 기록 안 함)`); process.exit(0); }
 posts.unshift({ id: kit.id, url: kit.url, title: kit.title || kit.cover.headline.replace(/[\[\]\n]/g, ' '), topic: kit.topic,
   date: new Date().toISOString().slice(0, 10), template: tpl, bg: bgFeed, slides: kit.cards.length + 2 });
 await fs.writeFile(postsFile, JSON.stringify(posts.slice(0, 200), null, 2));
