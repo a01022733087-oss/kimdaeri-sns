@@ -1,0 +1,27 @@
+name: clip-notify
+# 클립 알림 다시 보내기: docs/clip/notify.txt 에 글번호를 한 줄에 하나씩 넣어 push하면
+# 글마다 "📱 클립 올릴 차례" 이슈를 만든다(GitHub 앱·메일 알림). 영상·Buffer는 건드리지 않는다.
+on:
+  push:
+    paths: ["docs/clip/notify.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -o '^[0-9]\{6,\}' docs/clip/notify.txt | while read ID; do
+            [ -f "docs/p/$ID/clip.json" ] || { echo "skip $ID (clip.json 없음)"; continue; }
+            TITLE=$(node -e "console.log(require('./docs/p/$ID/clip.json').blogTitle)")
+            PAGE="https://a01022733087-oss.github.io/kimdaeri-sns/clip/$ID.html"
+            printf '%s\n' "새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "다 올리면 이 이슈를 닫아 주세요." > clip.md
+            gh issue create --repo "${{ github.repository }}" --title "📱 클립 올릴 차례: ${TITLE}" --body-file clip.md
+          done
