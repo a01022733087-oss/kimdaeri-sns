@@ -61,6 +61,23 @@ jobs:
           git commit -m "buffer log $(ls -t docs/p | head -1)" || exit 0
           git pull --rebase
           git push
+      - name: Clip notice
+        # 네이버 클립은 Buffer·PC 업로드가 안 되어 폰으로 올린다. 올리기 페이지를 만들고 이슈로 알림(GitHub 앱·메일)을 보낸다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node renderer/clip-notice.mjs kit.json
+          ID=$(grep -o 'blog.naver.com/kim__daeri/[0-9]*' kit.json | head -1 | grep -o '[0-9]*$')
+          [ -f "docs/clip/$ID.html" ] || exit 0
+          git add docs/clip "docs/p/$ID/clip.json"
+          git commit -m "clip page $ID" || true
+          git pull --rebase
+          git push
+          TITLE=$(node -e "console.log(require('./docs/p/$ID/clip.json').blogTitle)")
+          PAGE="https://a01022733087-oss.github.io/kimdaeri-sns/clip/$ID.html"
+          printf '%s\n' "새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요." "" "👉 ${PAGE}" "" "(페이지가 안 열리면 1~2분 뒤 다시 열어 주세요.)" "다 올리면 이 이슈를 닫아 주세요." > clip.md
+          gh issue create --repo "${{ github.repository }}" --title "📱 클립 올릴 차례: ${TITLE}" --body-file clip.md
       - name: Notify failure
         # 렌더링이 실패하면 저장소에 이슈를 열어 사용자에게 메일 알림이 가게 한다.
         if: failure() || steps.buffer.outcome == 'failure'
