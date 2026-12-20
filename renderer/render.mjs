@@ -88,13 +88,25 @@ try {
   const info = await page.evaluate((k, t, a, b) => window.setup(k, t, a, b), kit, tpl, await dataUrl(bgFeed), await dataUrl(bgStory));
   for (let i = 0; i < info.slides; i++) await fs.writeFile(path.join(out, `card${i + 1}.png`), Buffer.from(await page.evaluate((i) => window.still('feed', i), i), 'base64'));
   for (let n = 0; n < 3; n++) await fs.writeFile(path.join(out, `story${n + 1}.png`), Buffer.from(await page.evaluate((n) => window.still('story', n), n), 'base64'));
-  const { fps, frames } = await page.evaluate(() => window.videoInfo());
-  for (let f = 0; f < frames; f += 15) {
-    const batch = await page.evaluate((f, n) => { const r = []; for (let k = f; k < f + n; k++) r.push(window.frame(k)); return r; }, f, Math.min(15, frames - f));
-    for (let j = 0; j < batch.length; j++) await fs.writeFile(path.join(tmp, `f${String(f + j).padStart(4, '0')}.jpg`), Buffer.from(batch[j], 'base64'));
+  const { fps, frames, ctaFrom } = await page.evaluate(() => window.videoInfo());
+  const renderFrames = async (from) => {
+    for (let f = from; f < frames; f += 15) {
+      const batch = await page.evaluate((f, n) => { const r = []; for (let k = f; k < f + n; k++) r.push(window.frame(k)); return r; }, f, Math.min(15, frames - f));
+      for (let j = 0; j < batch.length; j++) await fs.writeFile(path.join(tmp, `f${String(f + j).padStart(4, '0')}.jpg`), Buffer.from(batch[j], 'base64'));
+    }
+  };
+  const encode = (name) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(tmp, 'f%04d.jpg'),
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '20', '-movflags', '+faststart', path.join(out, name)]);
+  // 발행 전(블로그 본문용) 영상은 끝 화면을 'blog'로. 발행 후엔 릴스(reel.mp4)와 네이버 클립(clip.mp4) 두 가지를 만든다.
+  // 두 영상은 끝 화면만 달라서, 클립은 끝 장면 프레임만 다시 그린다.
+  await page.evaluate((v) => window.setVariant(v), PRE ? 'blog' : 'reel');
+  await renderFrames(0);
+  encode('reel.mp4');
+  if (!PRE) {
+    await page.evaluate(() => window.setVariant('clip'));
+    await renderFrames(ctaFrom);
+    encode('clip.mp4');
   }
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(tmp, 'f%04d.jpg'),
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '20', '-movflags', '+faststart', path.join(out, 'reel.mp4')]);
   console.log(JSON.stringify({ id: kit.id, template: info.tpl, bgFeed, bgStory, slides: info.slides, frames }));
 } finally {
   await browser.close();

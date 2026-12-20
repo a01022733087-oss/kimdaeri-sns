@@ -16,8 +16,10 @@ if (kit && kit.kit) kit = typeof kit.kit === 'string' ? JSON.parse(kit.kit) : ki
 const id = String(kit.url || '').match(/blog\.naver\.com\/kim__daeri\/(\d+)/)?.[1];
 if (!id) { console.error('[clip] kit.url에서 글번호를 찾지 못함'); process.exit(1); }
 const dir = path.join(ROOT, 'docs', 'p', id);
-const hasReel = await fs.access(path.join(dir, 'reel.mp4')).then(() => true, () => false);
-if (!hasReel) { console.log(`[clip] ${id} reel.mp4 없음 → 건너뜀`); process.exit(0); }
+// 클립용 영상(clip.mp4, 끝 화면 '블로그에서 전체 보기')이 있으면 그걸, 없으면 릴스 영상을 쓴다.
+const exists = (f) => fs.access(path.join(dir, f)).then(() => true, () => false);
+const VIDEO = (await exists('clip.mp4')) ? 'clip.mp4' : (await exists('reel.mp4')) ? 'reel.mp4' : null;
+if (!VIDEO) { console.log(`[clip] ${id} 영상 없음 → 건너뜀`); process.exit(0); }
 
 // ---- 문구 ----
 const clean = (s) => String(s || '').replace(/[\[\]]/g, '').replace(/\s*\n\s*/g, ' ').trim();
@@ -37,7 +39,7 @@ await fs.writeFile(path.join(dir, 'clip.json'), JSON.stringify(clip, null, 2) + 
 
 // ---- 페이지 ----
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const raw = `https://raw.githubusercontent.com/${REPO}/main/docs/p/${id}/reel.mp4`;
+const raw = `https://raw.githubusercontent.com/${REPO}/main/docs/p/${id}/${VIDEO}`;
 const style = `body{font-family:-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;margin:0;background:#f4f5f7;color:#191f28}
 main{max-width:520px;margin:0 auto;padding:16px}h1{font-size:19px;margin:8px 0 4px}p.s{color:#6b7684;font-size:13px;margin:0 0 14px}
 .box{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px}.box b{display:block;font-size:13px;color:#6b7684;margin-bottom:6px}
@@ -49,7 +51,7 @@ const copyBtn = (label, text) => `<pre>${esc(text)}</pre><button class="g" oncli
 const page = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>클립 올리기 · ${esc(clip.blogTitle)}</title><meta name="robots" content="noindex"><style>${style}</style></head><body><main>
 <h1>네이버 클립 올리기</h1><p class="s">${esc(clip.blogTitle)}</p>
-<div class="box"><b>① 영상 저장</b><video src="../p/${id}/reel.mp4" controls playsinline preload="metadata"></video>
+<div class="box"><b>① 영상 저장</b><video src="../p/${id}/${VIDEO}" controls playsinline preload="metadata"></video>
 <p class="s" style="margin:8px 0">아이폰: 영상 재생 → 공유 → 비디오 저장 · 안드로이드: 아래 버튼</p><a class="btn" href="${raw}" download="kimdaeri-${id}.mp4">영상 내려받기</a></div>
 <div class="box"><b>② 블로그 주소 (정보 스티커에 붙여넣기)</b>${copyBtn('주소', clip.url)}</div>
 <div class="box"><b>③ 제목</b>${copyBtn('제목', clip.title)}</div>
