@@ -1,10 +1,10 @@
 // Usage: node renderer/buffer-post.mjs kit.json
 // 렌더링 결과(docs/p/<id>/)를 Buffer 새 API로 채널별 다형식 게시한다.
-//   인스타: 릴스(reel.mp4)  ※ 캐러셀·스토리는 기본 끔
+//   인스타: 캐러셀(card1~N) + 릴스(reel.mp4)  ※ 스토리는 기본 끔
 //   스레드: 연결 글(captions.threads), 첫 글에 카드 이미지
 //   페이스북: 기본 끔
-// 12/20 사용자 결정(게시물 분석): 조회가 거의 릴스에서만 나와 인스타 캐러셀·페이스북은 끈다.
-//   다시 켜려면 저장소 변수 BUFFER_CAROUSEL=on / BUFFER_FACEBOOK=on
+// 12/20 사용자 결정(게시물 분석): 페이스북은 끈다(다시 켜려면 저장소 변수 BUFFER_FACEBOOK=on).
+//   인스타 캐러셀은 같은 날 다시 켬(반응이 나온 유일한 형식, 릴스로 들어온 사람에게 피드 신뢰). 예전처럼 발행 때 바로 게시. 끄려면 BUFFER_CAROUSEL=off
 // 인스타 캡션 마지막 줄 '프로필 링크에서 확인하세요'는 눌리지 않아 댓글 유도 문구로 바꾼다.
 // 환경변수
 //   BUFFER_API_KEY  없으면 아무것도 하지 않고 종료(0)
@@ -96,7 +96,7 @@ const igText = (() => {
   return t.includes(IG_CTA) ? t : t + '\n\n' + IG_CTA;
 })();
 const on = (name) => (process.env[name] || '').trim() === 'on';
-if (on('BUFFER_CAROUSEL')) add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
+if ((process.env.BUFFER_CAROUSEL || '').trim() !== 'off') add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
 if (reel) add('ig_reel', ig, igText, [reel], { meta: { instagram: { type: E('reel'), shouldShareToFeed: true } }, scheduling: igScheduling });
 // 스토리는 12/13 사용자 결정으로 기본 끔 (팔로워가 적어 효과 없음). 저장소 변수 BUFFER_STORY=on 이면 다시 게시
 if ((process.env.BUFFER_STORY || '').trim() === 'on') stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
