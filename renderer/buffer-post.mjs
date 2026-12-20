@@ -1,8 +1,11 @@
 // Usage: node renderer/buffer-post.mjs kit.json
 // 렌더링 결과(docs/p/<id>/)를 Buffer 새 API로 채널별 다형식 게시한다.
-//   인스타: 캐러셀(card1~N) + 릴스(reel.mp4) + 스토리(story1~3)
+//   인스타: 릴스(reel.mp4)  ※ 캐러셀·스토리는 기본 끔
 //   스레드: 연결 글(captions.threads), 첫 글에 카드 이미지
-//   페이스북: 카드 이미지 여러 장 + captions.facebook
+//   페이스북: 기본 끔
+// 12/20 사용자 결정(게시물 분석): 조회가 거의 릴스에서만 나와 인스타 캐러셀·페이스북은 끈다.
+//   다시 켜려면 저장소 변수 BUFFER_CAROUSEL=on / BUFFER_FACEBOOK=on
+// 인스타 캡션 마지막 줄 '프로필 링크에서 확인하세요'는 눌리지 않아 댓글 유도 문구로 바꾼다.
 // 환경변수
 //   BUFFER_API_KEY  없으면 아무것도 하지 않고 종료(0)
 //   BUFFER_MODE     dry(기본) = 채널 확인과 게시 계획만 출력, 업로드·게시 없음
@@ -86,14 +89,20 @@ const add = (kind, channel, text, media, extra = {}) => {
   if (!channel) { console.log(`[buffer] ${kind}: 연결된 채널 없음 → 건너뜀`); return; }
   plan.push({ kind, channel, text, media, ...extra });
 };
-const igText = cap.instagram || kit.title;
-add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
+const IG_CTA = '댓글에 ‘자료’ 남기시면 원문 링크를 보내드려요';
+const igText = (() => {
+  const t = String(cap.instagram || kit.title || '').replace(/\s+$/, '');
+  if (/프로필 링크에서 확인하세요$/.test(t)) return t.replace(/프로필 링크에서 확인하세요$/, IG_CTA);
+  return t.includes(IG_CTA) ? t : t + '\n\n' + IG_CTA;
+})();
+const on = (name) => (process.env[name] || '').trim() === 'on';
+if (on('BUFFER_CAROUSEL')) add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
 if (reel) add('ig_reel', ig, igText, [reel], { meta: { instagram: { type: E('reel'), shouldShareToFeed: true } }, scheduling: igScheduling });
 // 스토리는 12/13 사용자 결정으로 기본 끔 (팔로워가 적어 효과 없음). 저장소 변수 BUFFER_STORY=on 이면 다시 게시
 if ((process.env.BUFFER_STORY || '').trim() === 'on') stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
 const thr = (Array.isArray(cap.threads) ? cap.threads : [cap.threads]).filter(Boolean);
 if (thr.length) add('threads', th, thr[0], cards.slice(0, 10), { thread: thr });
-add('facebook', fb, cap.facebook || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
+if (on('BUFFER_FACEBOOK')) add('facebook', fb, cap.facebook || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
 
 console.log(`[buffer] 모드=${MODE}, 글번호=${id}, 게시 ${plan.length}건`);
 for (const p of plan) console.log(`  - ${p.kind}${p.label ? '(' + p.label + ')' : ''} → ${p.channel.service}: 미디어 ${p.media.join(',')} / 글 ${String(p.text).slice(0, 30).replace(/\n/g, ' ')}…`);

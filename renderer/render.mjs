@@ -33,7 +33,7 @@ for (const [i, c] of kit.cards.entries()) {
 if (!TOPICS.includes(kit.topic)) kit.topic = '아파트외관';
 
 // ---- content checks against the published post ----
-const allText = JSON.stringify({ cover: kit.cover, cards: kit.cards, cta: kit.cta, story: kit.story, captions: kit.captions });
+const allText = JSON.stringify({ hook: kit.hook, cover: kit.cover, cards: kit.cards, cta: kit.cta, story: kit.story, captions: kit.captions });
 const banned = [/네이버(에서|에)?\s*['"‘“]?[^'"’”]{0,20}['"’”]?\s*검색/, /검색해\s*(보세요|주세요)/, /투자\s*(추천|권유)/, /100%\s*(수익|보장)/];
 for (const b of banned) if (b.test(allText)) fail('banned phrase: ' + b);
 // '무조건'은 단정 표현만 막는다. 블로그 FAQ처럼 묻는 문장("무조건 면제될까요?")은 허용.

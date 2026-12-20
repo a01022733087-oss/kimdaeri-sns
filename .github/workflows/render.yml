@@ -53,6 +53,8 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_MODE: ${{ vars.BUFFER_MODE || 'dry' }}
           BUFFER_ONLY: ${{ vars.BUFFER_ONLY }}
+          BUFFER_CAROUSEL: ${{ vars.BUFFER_CAROUSEL }}
+          BUFFER_FACEBOOK: ${{ vars.BUFFER_FACEBOOK }}
         run: node renderer/buffer-post.mjs kit.json
       - name: Save buffer log
         if: always()
