@@ -1,0 +1,41 @@
+name: clip-body
+# 블로그 새 글이 공개되면(10분마다 RSS 확인), 미리 올려 둔 본문 영상(clip-pending, 암호화)을 풀어
+# 폰 클립 올리기 화면(docs/clip/v<글번호>.html)과 순서 목록에 넣고 ntfy로 '📱 클립 올릴 차례'를 보낸다.
+# 노트북이 꺼져 있어도 GitHub에서 돈다. Make·Buffer·render 흐름과는 별개(추가만).
+on:
+  schedule:
+    - cron: "5-59/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: clip-body
+  cancel-in-progress: false
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Find new posts
+        env:
+          CLIP_KEY: ${{ secrets.CLIP_KEY }}
+        run: node renderer/clip-body.mjs watch
+      - name: Save
+        run: |
+          git config user.name "kimdaeri-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs/clip docs/p clip-pending
+          git commit -m "clip-body: 새 글 클립 화면" || exit 0
+          for i in 1 2 3 4; do git pull --rebase && git push && break; sleep $((i*5)); done
+      - name: Notify phone
+        run: node renderer/clip-body.mjs notify
+      - name: Save queue
+        if: always()
+        run: |
+          git add docs/clip/notify-queue.json
+          git commit -m "clip-body: 알림 기록" || exit 0
+          for i in 1 2 3 4; do git pull --rebase && git push && break; sleep $((i*5)); done
