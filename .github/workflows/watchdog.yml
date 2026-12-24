@@ -1,0 +1,40 @@
+name: watchdog
+# 1시간마다 자동화 오류 감시(SNS 게시·클립 알림·워크플로 실패). 문제 있을 때만 폰 알림 + 이슈. 12/24 추가.
+on:
+  schedule:
+    - cron: "40 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "1 = 시험 알림 1건만 보내기"
+        required: false
+        default: "0"
+permissions:
+  contents: write
+  issues: write
+  actions: read
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCHDOG_TEST: ${{ github.event.inputs.test || '0' }}
+        run: node renderer/watchdog.mjs
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name "kimdaeri-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/watchdog-state.json 2>/dev/null || exit 0
+          git commit -m "watchdog: 알림 기록" || exit 0
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done

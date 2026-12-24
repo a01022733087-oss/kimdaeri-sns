@@ -69,8 +69,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node renderer/clip-notice.mjs kit.json
           ID=$(grep -o 'blog.naver.com/kim__daeri/[0-9]*' kit.json | head -1 | grep -o '[0-9]*$')
+          # 12/24: 본문 영상 클립 알림(clip-body.yml)이 맡은 글은 여기서 또 알리지 않는다(알림 중복·다른 영상 방지).
+          if grep -q "\"id\": \"$ID\"" docs/clip/body.json 2>/dev/null || [ -f "clip-pending/$ID.json.enc" ]; then echo "clip-body가 맡은 글 → 건너뜀"; exit 0; fi
+          node renderer/clip-notice.mjs kit.json
           [ -f "docs/clip/$ID.html" ] || exit 0
           git add docs/clip "docs/p/$ID/clip.json"
           git commit -m "clip page $ID" || true
