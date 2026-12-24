@@ -40,7 +40,7 @@ async function alert(title, lines) {
   console.log(`[watchdog] ntfy ${n.status}`);
   if (!TOKEN) return;
   const md = ['@a01022733087-oss 자동화 확인 중 문제가 보였습니다.', '', ...lines.map((l) => `- ${l}`), '', "Claude에게 '자동화 오류 확인해줘'라고 알려 주세요. 해결되면 이 이슈를 닫아 주세요."].join('\n');
-  const i = await gh(`/repos/${REPO}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body: md }) });
+  const i = await gh(`/repos/${REPO}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body: md, assignees: ['a01022733087-oss'] }) });
   console.log(`[watchdog] issue #${i.number}`);
 }
 
@@ -67,12 +67,19 @@ if (!posts.length) problems.push({ key: 'rss-empty', text: '블로그 RSS를 읽
 const buffer = (await readJson(P('docs', 'buffer-log.json'), { posted: {} })).posted || {};
 const clipRows = new Set((await readJson(P('docs', 'clip', 'body.json'), [])).map((r) => String(r.id)));
 const clipQueue = new Set((await readJson(P('docs', 'clip', 'notify-queue.json'), [])).map((r) => String(r.id)));
+// 12/24: 사용자는 GitHub 앱 Inbox로 받는다 → '📱 클립 올릴 차례' 이슈(본문에 /clip/v<글번호>.html)가 생겼는지도 본다.
+let clipIssues = null;
+if (TOKEN) {
+  try { clipIssues = (await gh(`/repos/${REPO}/issues?state=all&per_page=100`)).filter((i) => i.title.startsWith('📱 클립')).map((i) => i.body || '').join('\n'); }
+  catch (e) { console.log(`[watchdog] 이슈 목록 실패: ${e.message}`); }
+}
 for (const p of posts) {
   if (p.pub < SINCE || now - p.pub < GRACE_MS || now - p.pub > WINDOW_MS) continue;
   const short = p.title.split('|')[0].trim().slice(0, 40);
   if (!buffer[p.id]) problems.push({ key: `sns-${p.id}`, text: `SNS 게시 기록 없음: ${short}` });
   if (!clipRows.has(p.id)) problems.push({ key: `clip-${p.id}`, text: `클립 영상·알림 준비 안 됨: ${short}` });
   else if (clipQueue.has(p.id)) problems.push({ key: `clipq-${p.id}`, text: `클립 폰 알림이 아직 안 나감: ${short}` });
+  else if (clipIssues !== null && !clipIssues.includes(`/clip/v${p.id}.html`)) problems.push({ key: `clipi-${p.id}`, text: `클립 알림 이슈(GitHub Inbox)가 안 생김: ${short}` });
 }
 
 // 워크플로 실패 확인(최근 48시간)

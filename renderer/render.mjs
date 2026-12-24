@@ -78,8 +78,11 @@ const dataUrl = async (f) => f ? 'data:image/png;base64,' + (await fs.readFile(p
 
 // ---- render ----
 const out = PRE ? path.join(ROOT, 'docs', 'pre', PRE) : path.join(ROOT, 'docs', 'p', kit.id);
+// 12/24: clip-body가 넣어 둔 본문 영상(body.mp4)은 지우지 않고 살려 둔다.
+const keepBody = await fs.readFile(path.join(out, 'body.mp4')).catch(() => null);
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
+if (keepBody) await fs.writeFile(path.join(out, 'body.mp4'), keepBody);
 const tmp = await fs.mkdtemp(path.join(ROOT, '.frames-'));
 const browser = await puppeteer.launch({ args: ['--no-sandbox', '--allow-file-access-from-files'] });
 try {

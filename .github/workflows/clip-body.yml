@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  issues: write
 concurrency:
   group: clip-body
   cancel-in-progress: false
@@ -32,6 +33,8 @@ jobs:
           git commit -m "clip-body: 새 글 클립 화면" || exit 0
           for i in 1 2 3 4; do git pull --rebase && git push && break; sleep $((i*5)); done
       - name: Notify phone
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node renderer/clip-body.mjs notify
       - name: Save queue
         if: always()

@@ -140,12 +140,49 @@ async function watch() {
   await writeJson(SEEN, seen);
 }
 
+// 12/24: 사용자는 GitHub 앱 Inbox(이슈 알림)로 받아 왔다 → ntfy와 함께 github-actions 봇이 이슈를 만든다(본인 계정 이슈는 알림이 안 감).
+const GH = (process.env.GH_TOKEN || '').trim();
+const OWNER = 'a01022733087-oss';
+async function gh(pathname, opt = {}) {
+  const res = await fetch(`https://api.github.com/repos/${REPO}${pathname}`, {
+    ...opt,
+    headers: { Authorization: `Bearer ${GH}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'kimdaeri-clip' },
+  });
+  return { ok: res.ok, status: res.status, json: await res.json().catch(() => null) };
+}
+export async function issue(n) {
+  if (!GH) { console.log('[clip-body] GH_TOKEN 없음 → 이슈 건너뜀'); return false; }
+  const title = `📱 클립 올릴 차례: ${n.blogTitle}`.slice(0, 240);
+  const found = await gh(`/issues?state=all&per_page=50&creator=app%2Fgithub-actions`);
+  if (found.ok && found.json?.some((i) => i.title === title)) { console.log(`[clip-body] ${n.id} 이슈 이미 있음`); return true; }
+  const body = `@${OWNER} 새 글의 클립 영상이 준비됐어요. 폰에서 아래 링크를 열면 영상 저장, 블로그 주소·제목·설명 복사를 한 화면에서 할 수 있어요.\n\n👉 ${PAGES}/clip/v${n.id}.html\n\n영상 바로 받기: https://raw.githubusercontent.com/${REPO}/main/docs/p/${n.id}/body.mp4\n\n다 올리면 이 이슈를 닫아 주세요.\n`;
+  const r = await gh('/issues', { method: 'POST', body: JSON.stringify({ title, body, assignees: [OWNER] }) });
+  console.log(`[clip-body] ${n.id} → 이슈 ${r.status} ${r.json?.number ? '#' + r.json.number : ''}`);
+  return r.ok;
+}
+
+async function listIssue(n) {
+  if (!GH) return false;
+  const title = n.title || '📱 클립 밀린 목록';
+  const found = await gh(`/issues?state=all&per_page=50&creator=app%2Fgithub-actions`);
+  if (found.ok && found.json?.some((i) => i.title === title)) { console.log('[clip-body] 묶음 이슈 이미 있음'); return true; }
+  const lines = n.list.map((r, k) => `${k + 1}. ${r.title.split('|')[0].trim()} 👉 ${PAGES}/clip/v${r.id}.html`);
+  const body = `@${OWNER} 아직 블로그 클립에 안 올린 글 ${n.list.length}편입니다. 오래된 글부터, 몇 분 간격으로 하나씩 올려 주세요. 링크를 열면 영상 저장·주소·제목·설명 복사를 한 화면에서 할 수 있어요.\n\n${lines.join('\n')}\n\n전체 순서 목록: ${PAGES}/clip/body.html\n\n다 올리면 이 이슈를 닫아 주세요.\n`;
+  const r = await gh('/issues', { method: 'POST', body: JSON.stringify({ title, body, assignees: [OWNER] }) });
+  console.log(`[clip-body] 묶음 이슈 ${r.status} ${r.json?.number ? '#' + r.json.number : ''}`);
+  return r.ok;
+}
+
 async function notify() {
   const q = await readJson(QUEUE, []);
   if (!q.length) { console.log('[clip-body] 보낼 알림 없음'); return; }
   const left = [];
   for (const n of q) {
-    const res = await fetch('https://ntfy.sh/', {
+    if (n.list) { // 밀린 글 묶음 이슈 1개(ntfy 없음)
+      if (!await listIssue(n).catch((e) => { console.log(`[clip-body] 묶음 이슈 오류 ${e.message}`); return false; })) left.push(n);
+      continue;
+    }
+    const res = n.ntfyDone ? { ok: true, status: '이미 보냄' } : await fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -159,7 +196,9 @@ async function notify() {
       }),
     });
     console.log(`[clip-body] ${n.id} → ntfy ${res.status}`);
-    if (!res.ok) left.push(n);
+    const okIssue = n.issued || await issue(n).catch((e) => { console.log(`[clip-body] 이슈 오류 ${e.message}`); return false; });
+    if (!okIssue) left.push({ ...n, ntfyDone: n.ntfyDone || res.ok });
+    else if (!res.ok && !n.ntfyDone) left.push({ ...n, issued: true });
   }
   await writeJson(QUEUE, left);
   if (left.length) process.exitCode = 1;
