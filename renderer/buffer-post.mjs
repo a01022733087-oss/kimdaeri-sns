@@ -15,6 +15,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isSitePost, addNotice, addThreadsNotice } from './site-notice.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = 'https://api.buffer.com';
@@ -90,19 +91,23 @@ const add = (kind, channel, text, media, extra = {}) => {
   plan.push({ kind, channel, text, media, ...extra });
 };
 const IG_CTA = '댓글에 ‘자료’ 남기시면 원문 링크를 보내드려요';
-const igText = (() => {
+const notice = await isSitePost(kit, id);
+console.log(`[notice] 직원 표시 ${notice.site ? '붙임' : '안 붙임'} (${notice.by})`);
+const igBase = (() => {
   const t = String(cap.instagram || kit.title || '').replace(/\s+$/, '');
   if (/프로필 링크에서 확인하세요$/.test(t)) return t.replace(/프로필 링크에서 확인하세요$/, IG_CTA);
   return t.includes(IG_CTA) ? t : t + '\n\n' + IG_CTA;
 })();
+const igText = notice.site ? addNotice(igBase) : igBase;
 const on = (name) => (process.env[name] || '').trim() === 'on';
 if ((process.env.BUFFER_CAROUSEL || '').trim() !== 'off') add('ig_carousel', ig, igText, cards.slice(0, 10), { meta: { instagram: { type: E('post'), shouldShareToFeed: true } }, scheduling: igScheduling });
 if (reel) add('ig_reel', ig, igText, [reel], { meta: { instagram: { type: E('reel'), shouldShareToFeed: true } }, scheduling: igScheduling });
 // 스토리는 12/13 사용자 결정으로 기본 끔 (팔로워가 적어 효과 없음). 저장소 변수 BUFFER_STORY=on 이면 다시 게시
 if ((process.env.BUFFER_STORY || '').trim() === 'on') stories.forEach((s, i) => add('ig_story', ig, '', [s], { meta: { instagram: { type: E('story'), shouldShareToFeed: false } }, scheduling: igScheduling, label: `story${i + 1}` }));
-const thr = (Array.isArray(cap.threads) ? cap.threads : [cap.threads]).filter(Boolean);
+const thrBase = (Array.isArray(cap.threads) ? cap.threads : [cap.threads]).filter(Boolean);
+const thr = notice.site ? addThreadsNotice(thrBase) : thrBase;
 if (thr.length) add('threads', th, thr[0], cards.slice(0, 10), { thread: thr });
-if (on('BUFFER_FACEBOOK')) add('facebook', fb, cap.facebook || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
+if (on('BUFFER_FACEBOOK')) add('facebook', fb, (notice.site && cap.facebook ? addNotice(cap.facebook) : cap.facebook) || igText, cards.slice(0, 10), { meta: { facebook: { type: E('post') } } });
 
 console.log(`[buffer] 모드=${MODE}, 글번호=${id}, 게시 ${plan.length}건`);
 for (const p of plan) console.log(`  - ${p.kind}${p.label ? '(' + p.label + ')' : ''} → ${p.channel.service}: 미디어 ${p.media.join(',')} / 글 ${String(p.text).slice(0, 30).replace(/\n/g, ' ')}…`);
