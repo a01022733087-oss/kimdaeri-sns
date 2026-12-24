@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { SITE_NOTICE, isSitePost } from './site-notice.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = 'a01022733087-oss/kimdaeri-sns';
@@ -38,15 +39,16 @@ button.g{background:#e8f3ff;color:#1b64da}video{width:100%;border-radius:12px;ba
 ol{padding-left:20px;margin:0;line-height:1.7;font-size:15px}li a{color:#1b64da}`;
 const copyBtn = (label, text) => `<pre>${esc(text)}</pre><button class="g" onclick="cp(this,${esc(JSON.stringify(text))})">${label} 복사</button>`;
 
-export function clipTexts(blogTitle, hook) {
+export function clipTexts(blogTitle, hook, site = false) {
   const title = (String(hook || '').replace(/\s+/g, ' ').trim() || blogTitle).slice(0, 60);
-  const desc = `${blogTitle}\n\n자세한 내용은 영상 속 블로그 태그를 눌러 확인하세요.\n\n#부산부동산 #부산아파트 #집값읽어주는김대리`;
+  // 12/24 사용자: 분양 현장 글(카테고리 '김대리 분양 현장')은 설명 첫 줄에 직원 표시.
+  const desc = `${site ? SITE_NOTICE + '\n' : ''}${blogTitle}\n\n자세한 내용은 영상 속 블로그 태그를 눌러 확인하세요.\n\n#부산부동산 #부산아파트 #집값읽어주는김대리`;
   return { title, desc };
 }
 
-async function writePage(id, blogTitle, hook) {
+async function writePage(id, blogTitle, hook, site = false) {
   const url = `https://blog.naver.com/kim__daeri/${id}`;
-  const { title, desc } = clipTexts(blogTitle, hook);
+  const { title, desc } = clipTexts(blogTitle, hook, site);
   const raw = `https://raw.githubusercontent.com/${REPO}/main/docs/p/${id}/body.mp4`;
   const page = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>클립 올리기 · ${esc(blogTitle)}</title><meta name="robots" content="noindex"><style>${style}</style></head><body><main>
@@ -75,8 +77,8 @@ export async function buildList() {
 }
 
 // 공개된 글 하나를 목록에 넣는다(영상 파일은 이미 docs/p/<id>/body.mp4 에 있어야 함).
-export async function addPost(id, blogTitle, hook, { notify = true } = {}) {
-  const { title, url } = await writePage(id, blogTitle, hook);
+export async function addPost(id, blogTitle, hook, { notify = true, site = false } = {}) {
+  const { title, url } = await writePage(id, blogTitle, hook, site);
   const rows = (await readJson(ROWS, [])).filter((r) => r.id !== id);
   rows.push({ id, page: `v${id}.html`, title: blogTitle });
   await writeJson(ROWS, rows);
@@ -131,7 +133,9 @@ async function watch() {
     }
     await fs.mkdir(P('docs', 'p', i.id), { recursive: true });
     decrypt(path.join(PEND, `${m.key}.mp4.enc`), P('docs', 'p', i.id, 'body.mp4'));
-    await addPost(i.id, i.title, m.hook);
+    const { site, by } = await isSitePost({ title: i.title, tags: [] }, i.id).catch(() => ({ site: false, by: '확인 실패' }));
+    console.log(`[clip-body] ${i.id} 현장 글 여부: ${site} (${by})`);
+    await addPost(i.id, i.title, m.hook, { site });
     await fs.rm(path.join(PEND, `${m.key}.mp4.enc`), { force: true });
     await fs.rm(path.join(PEND, `${m.key}.json.enc`), { force: true });
     seen[i.id] = { status: 'done', at: new Date().toISOString() };
